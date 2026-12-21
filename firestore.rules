@@ -1,0 +1,321 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Helper Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp && val <= request.time;
+    }
+
+    // Zero-trust Admin check: bootstrapped verified email OR trusted /admins/{uid} document
+    function isAdmin() {
+      return isSignedIn() && (
+        ('email_verified' in request.auth.token &&
+         request.auth.token.email_verified == true &&
+         'email' in request.auth.token &&
+         request.auth.token.email == 'dearvinay2021@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 60 &&
+             data.phone is string && data.phone.size() >= 10 && data.phone.size() <= 15 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+             data.primaryLotteryNumber is string && data.primaryLotteryNumber.size() >= 4 && data.primaryLotteryNumber.size() <= 24 &&
+             data.walletBalance is int && data.walletBalance >= 0 && data.walletBalance <= 100000000 &&
+             data.bankStatus in ['NONE', 'PENDING', 'VERIFIED', 'REJECTED'] &&
+             (!('bankAccountLast4' in data) || (data.bankAccountLast4 is string && data.bankAccountLast4.size() <= 4)) &&
+             data.language in ['hi', 'en'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBankAccount(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.bankName is string && data.bankName.size() >= 2 && data.bankName.size() <= 80 &&
+             data.accountHolderName is string && data.accountHolderName.size() >= 2 && data.accountHolderName.size() <= 80 &&
+             data.accountNumber is string && data.accountNumber.size() >= 6 && data.accountNumber.size() <= 24 &&
+             data.accountNumber.matches('^[0-9]+$') &&
+             data.ifscCode is string && data.ifscCode.size() >= 6 && data.ifscCode.size() <= 15 &&
+             data.ifscCode.matches('^[A-Z0-9]+$') &&
+             data.accountMasked is string && data.accountMasked.size() >= 4 && data.accountMasked.size() <= 32 &&
+             data.verificationStatus in ['PENDING', 'VERIFIED', 'REJECTED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDraw(data) {
+      return data.drawCode is string && data.drawCode.size() >= 2 && data.drawCode.size() <= 24 &&
+             data.titleEn is string && data.titleEn.size() >= 2 && data.titleEn.size() <= 80 &&
+             data.titleHi is string && data.titleHi.size() >= 2 && data.titleHi.size() <= 80 &&
+             data.prizeAmount is int && data.prizeAmount > 0 && data.prizeAmount <= 100000000 &&
+             data.ticketPrice is int && data.ticketPrice >= 0 && data.ticketPrice <= 100000 &&
+             data.status in ['OPEN', 'COMPLETED'] &&
+             data.totalTickets is int && data.totalTickets >= 0 && data.totalTickets <= 1000000 &&
+             (!('winnerUserId' in data) || (data.winnerUserId is string && data.winnerUserId.size() <= 128)) &&
+             (!('winnerName' in data) || (data.winnerName is string && data.winnerName.size() <= 80)) &&
+             (!('winnerTicketNumber' in data) || (data.winnerTicketNumber is string && data.winnerTicketNumber.size() <= 24)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTicket(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 2 && data.ownerName.size() <= 60 &&
+             data.drawId is string && isValidId(data.drawId) &&
+             data.drawTitle is string && data.drawTitle.size() >= 2 && data.drawTitle.size() <= 80 &&
+             data.ticketNumber is string && data.ticketNumber.size() >= 4 && data.ticketNumber.size() <= 24 &&
+             data.pricePaid is int && data.pricePaid >= 0 && data.pricePaid <= 100000 &&
+             data.status in ['ACTIVE', 'WON', 'CLOSED'] &&
+             data.starterTicket is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDrawResult(data) {
+      return data.drawId is string && isValidId(data.drawId) &&
+             data.drawCode is string && data.drawCode.size() >= 2 && data.drawCode.size() <= 24 &&
+             data.drawTitleEn is string && data.drawTitleEn.size() >= 2 && data.drawTitleEn.size() <= 80 &&
+             data.drawTitleHi is string && data.drawTitleHi.size() >= 2 && data.drawTitleHi.size() <= 80 &&
+             data.winnerUserId is string && data.winnerUserId.size() >= 1 && data.winnerUserId.size() <= 128 &&
+             data.winnerName is string && data.winnerName.size() >= 2 && data.winnerName.size() <= 60 &&
+             data.winnerTicketNumber is string && data.winnerTicketNumber.size() >= 4 && data.winnerTicketNumber.size() <= 24 &&
+             data.prizeAmount is int && data.prizeAmount > 0 && data.prizeAmount <= 100000000 &&
+             data.totalParticipants is int && data.totalParticipants >= 1 && data.totalParticipants <= 1000000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTransaction(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 2 && data.userName.size() <= 60 &&
+             data.txType in ['DEPOSIT', 'WITHDRAW', 'PRIZE', 'TICKET'] &&
+             data.amount is int && data.amount > 0 && data.amount <= 1000000 &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             (!('referenceNote' in data) || (data.referenceNote is string && data.referenceNote.size() <= 120)) &&
+             (!('bankLast4' in data) || (data.bankLast4 is string && data.bankLast4.size() <= 4)) &&
+             (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 160)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotification(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.titleEn is string && data.titleEn.size() >= 2 && data.titleEn.size() <= 80 &&
+             data.titleHi is string && data.titleHi.size() >= 2 && data.titleHi.size() <= 80 &&
+             data.bodyEn is string && data.bodyEn.size() >= 2 && data.bodyEn.size() <= 240 &&
+             data.bodyHi is string && data.bodyHi.size() >= 2 && data.bodyHi.size() <= 240 &&
+             data.category in ['RESULT', 'PAYMENT', 'BANK', 'TICKET'] &&
+             data.readFlag is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 4. Collection Security Rules
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().walletBalance == 0 &&
+                       incoming().bankStatus == 'NONE' &&
+                       incoming().keys().hasAll(['userId', 'fullName', 'phone', 'primaryLotteryNumber', 'walletBalance', 'bankStatus', 'language', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'fullName', 'phone', 'email', 'primaryLotteryNumber', 'walletBalance', 'bankStatus', 'bankAccountLast4', 'language', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isValidId(userId) && isValidUserProfile(incoming()) && (
+        (isAdmin() &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['walletBalance', 'bankStatus', 'bankAccountLast4', 'fullName', 'phone', 'updatedAt'])) ||
+        (isOwner(userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().walletBalance == existing().walletBalance &&
+          (
+            (incoming().bankStatus == existing().bankStatus &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'language', 'updatedAt'])) ||
+            (incoming().bankStatus == 'PENDING' &&
+             (existing().bankStatus == 'NONE' || existing().bankStatus == 'REJECTED' || existing().bankStatus == 'PENDING' || existing().bankStatus == 'VERIFIED') &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['bankStatus', 'bankAccountLast4', 'updatedAt']))
+          ))
+      );
+
+      allow delete: if false;
+
+      // Strict PII Split Subcollection for Bank Account Details
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isValidId(userId) &&
+                         isValidId(docId) &&
+                         isOwner(userId) &&
+                         incoming().userId == userId &&
+                         incoming().verificationStatus == 'PENDING' &&
+                         incoming().keys().hasAll(['userId', 'bankName', 'accountHolderName', 'accountNumber', 'ifscCode', 'accountMasked', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'bankName', 'accountHolderName', 'accountNumber', 'ifscCode', 'accountMasked', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+                         isValidBankAccount(incoming());
+
+        allow update: if isValidId(userId) && isValidId(docId) && isValidBankAccount(incoming()) && (
+          (isAdmin() &&
+            incoming().userId == existing().userId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'updatedAt'])) ||
+          (isOwner(userId) &&
+            incoming().userId == existing().userId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().verificationStatus == 'PENDING' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['bankName', 'accountHolderName', 'accountNumber', 'ifscCode', 'accountMasked', 'verificationStatus', 'updatedAt']))
+        );
+
+        allow delete: if isAdmin();
+      }
+    }
+
+    match /draws/{drawId} {
+      allow get: if isValidId(drawId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create: if isValidId(drawId) &&
+                       isAdmin() &&
+                       incoming().status == 'OPEN' &&
+                       incoming().totalTickets == 0 &&
+                       incoming().keys().hasAll(['drawCode', 'titleEn', 'titleHi', 'prizeAmount', 'ticketPrice', 'status', 'totalTickets', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['drawCode', 'titleEn', 'titleHi', 'prizeAmount', 'ticketPrice', 'status', 'totalTickets', 'winnerUserId', 'winnerName', 'winnerTicketNumber', 'createdAt', 'updatedAt']) &&
+                       isValidDraw(incoming());
+
+      allow update: if isValidId(drawId) && isValidDraw(incoming()) && isAdmin() &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['titleEn', 'titleHi', 'prizeAmount', 'ticketPrice', 'status', 'totalTickets', 'winnerUserId', 'winnerName', 'winnerTicketNumber', 'updatedAt']);
+
+      allow delete: if isValidId(drawId) && isAdmin();
+    }
+
+    match /tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin();
+
+      allow create: if isValidId(ticketId) &&
+                       isValidTicket(incoming()) &&
+                       incoming().status == 'ACTIVE' &&
+                       incoming().keys().hasAll(['userId', 'ownerName', 'drawId', 'drawTitle', 'ticketNumber', 'pricePaid', 'status', 'starterTicket', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'ownerName', 'drawId', 'drawTitle', 'ticketNumber', 'pricePaid', 'status', 'starterTicket', 'createdAt', 'updatedAt']) &&
+                       (
+                         isAdmin() ||
+                         (isOwner(incoming().userId) && incoming().starterTicket == true && incoming().pricePaid == 0)
+                       );
+
+      allow update: if isValidId(ticketId) &&
+                       isAdmin() &&
+                       isValidTicket(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isValidId(ticketId) && isAdmin();
+    }
+
+    match /draw_results/{resultId} {
+      allow get: if isValidId(resultId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create: if isValidId(resultId) &&
+                       isAdmin() &&
+                       incoming().keys().hasAll(['drawId', 'drawCode', 'drawTitleEn', 'drawTitleHi', 'winnerUserId', 'winnerName', 'winnerTicketNumber', 'prizeAmount', 'totalParticipants', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['drawId', 'drawCode', 'drawTitleEn', 'drawTitleHi', 'winnerUserId', 'winnerName', 'winnerTicketNumber', 'prizeAmount', 'totalParticipants', 'createdAt', 'updatedAt']) &&
+                       isValidDrawResult(incoming());
+
+      allow update, delete: if false;
+    }
+
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin();
+
+      allow create: if isValidId(txId) &&
+                       isValidTransaction(incoming()) &&
+                       incoming().keys().hasAll(['userId', 'userName', 'txType', 'amount', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'userName', 'txType', 'amount', 'status', 'referenceNote', 'bankLast4', 'adminNote', 'createdAt', 'updatedAt']) &&
+                       (
+                         isAdmin() ||
+                         (isOwner(incoming().userId) &&
+                          incoming().status == 'PENDING' &&
+                          incoming().txType in ['DEPOSIT', 'WITHDRAW', 'TICKET'])
+                       );
+
+      allow update: if isValidId(txId) &&
+                       isAdmin() &&
+                       isValidTransaction(incoming()) &&
+                       existing().status == 'PENDING' &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && (isOwner(existing().userId) || isAdmin());
+      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin();
+
+      allow create: if isValidId(notifId) &&
+                       isValidNotification(incoming()) &&
+                       incoming().keys().hasAll(['userId', 'titleEn', 'titleHi', 'bodyEn', 'bodyHi', 'category', 'readFlag', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'titleEn', 'titleHi', 'bodyEn', 'bodyHi', 'category', 'readFlag', 'createdAt', 'updatedAt']) &&
+                       (
+                         isAdmin() ||
+                         (isOwner(incoming().userId) && incoming().category == 'TICKET' && incoming().readFlag == false)
+                       );
+
+      allow update: if isValidId(notifId) && isValidNotification(incoming()) && (
+        (isAdmin() &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['readFlag', 'titleEn', 'titleHi', 'bodyEn', 'bodyHi', 'updatedAt'])) ||
+        (isOwner(existing().userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['readFlag', 'updatedAt']))
+      );
+
+      allow delete: if isValidId(notifId) && (isOwner(existing().userId) || isAdmin());
+    }
+  }
+}

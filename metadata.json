@@ -1,0 +1,6 @@
+{
+  "name": "Vaaav Lucky Star",
+  "description": "Vaaav Lucky Star Lottery management app in Hindi & English with wallet, bank accounts, unique lottery tickets, lucky draws, results, history, and admin panel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

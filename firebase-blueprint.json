@@ -1,0 +1,174 @@
+{
+  "entities": {
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Marker document indicating admin privileges for a user UID.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "description": "Admin role label." }
+      }
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered user profile and wallet summary. Contains PII (phone, email); readable only by owner or admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated Firebase UID." },
+        "fullName": { "type": "string", "description": "Registered full name (2-60 chars)." },
+        "phone": { "type": "string", "description": "Registered mobile number (10-15 chars)." },
+        "email": { "type": "string", "description": "Optional Google account email." },
+        "primaryLotteryNumber": { "type": "string", "description": "Unique primary lottery number assigned to user." },
+        "walletBalance": { "type": "integer", "description": "Current wallet balance in INR (0 on create; admin-mutated)." },
+        "bankStatus": { "type": "string", "enum": ["NONE", "PENDING", "VERIFIED", "REJECTED"], "description": "Bank verification state." },
+        "bankAccountLast4": { "type": "string", "description": "Optional last 4 digits of masked bank account." },
+        "language": { "type": "string", "enum": ["hi", "en"], "description": "Preferred UI language code." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "fullName", "phone", "primaryLotteryNumber", "walletBalance", "bankStatus", "language", "createdAt", "updatedAt"]
+    },
+    "BankAccount": {
+      "title": "BankAccount",
+      "description": "Strictly private bank account information stored under /users/{userId}/private/bank.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase UID." },
+        "bankName": { "type": "string", "description": "Name of the bank (2-80 chars)." },
+        "accountHolderName": { "type": "string", "description": "Account holder full name (2-80 chars)." },
+        "accountNumber": { "type": "string", "description": "Bank account number (6-24 digits)." },
+        "ifscCode": { "type": "string", "description": "IFSC routing code (6-15 uppercase alphanumeric)." },
+        "accountMasked": { "type": "string", "description": "Masked display representation (e.g., •••• •••• 4821)." },
+        "verificationStatus": { "type": "string", "enum": ["PENDING", "VERIFIED", "REJECTED"], "description": "Admin verification state." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "bankName", "accountHolderName", "accountNumber", "ifscCode", "accountMasked", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "LotteryDraw": {
+      "title": "LotteryDraw",
+      "description": "Public lottery draw event configured and completed by admins.",
+      "type": "object",
+      "properties": {
+        "drawCode": { "type": "string", "description": "Unique draw code (e.g., DRAW-2026-01)." },
+        "titleEn": { "type": "string", "description": "Draw title in English." },
+        "titleHi": { "type": "string", "description": "Draw title in Hindi." },
+        "prizeAmount": { "type": "integer", "description": "Prize pool in INR." },
+        "ticketPrice": { "type": "integer", "description": "Ticket entry price in INR." },
+        "status": { "type": "string", "enum": ["OPEN", "COMPLETED"], "description": "Draw lifecycle state." },
+        "totalTickets": { "type": "integer", "description": "Number of tickets registered for draw." },
+        "winnerUserId": { "type": "string", "description": "Optional winning user UID." },
+        "winnerName": { "type": "string", "description": "Optional winning user name." },
+        "winnerTicketNumber": { "type": "string", "description": "Optional winning ticket number." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["drawCode", "titleEn", "titleHi", "prizeAmount", "ticketPrice", "status", "totalTickets", "createdAt", "updatedAt"]
+    },
+    "LotteryTicket": {
+      "title": "LotteryTicket",
+      "description": "Unique lottery ticket entry belonging to a registered user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Ticket owner UID." },
+        "ownerName": { "type": "string", "description": "Display name for draw results." },
+        "drawId": { "type": "string", "description": "Associated draw document ID." },
+        "drawTitle": { "type": "string", "description": "Associated draw display title." },
+        "ticketNumber": { "type": "string", "description": "Unique lottery number (e.g., VLS-842910)." },
+        "pricePaid": { "type": "integer", "description": "Amount paid in INR (0 for free starter)." },
+        "status": { "type": "string", "enum": ["ACTIVE", "WON", "CLOSED"], "description": "Ticket state." },
+        "starterTicket": { "type": "boolean", "description": "True if this is the user's free welcome ticket." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "ownerName", "drawId", "drawTitle", "ticketNumber", "pricePaid", "status", "starterTicket", "createdAt", "updatedAt"]
+    },
+    "DrawResult": {
+      "title": "DrawResult",
+      "description": "Immutable official lucky draw winner record visible to signed-in users.",
+      "type": "object",
+      "properties": {
+        "drawId": { "type": "string", "description": "Draw document ID." },
+        "drawCode": { "type": "string", "description": "Draw code." },
+        "drawTitleEn": { "type": "string", "description": "English draw title." },
+        "drawTitleHi": { "type": "string", "description": "Hindi draw title." },
+        "winnerUserId": { "type": "string", "description": "Winner Firebase UID." },
+        "winnerName": { "type": "string", "description": "Winner full name." },
+        "winnerTicketNumber": { "type": "string", "description": "Winning lottery number." },
+        "prizeAmount": { "type": "integer", "description": "Prize amount awarded in INR." },
+        "totalParticipants": { "type": "integer", "description": "Total eligible entries in draw." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["drawId", "drawCode", "drawTitleEn", "drawTitleHi", "winnerUserId", "winnerName", "winnerTicketNumber", "prizeAmount", "totalParticipants", "createdAt", "updatedAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Wallet deposit, withdrawal, ticket request, and prize ledger entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase UID." },
+        "userName": { "type": "string", "description": "Owner display name." },
+        "txType": { "type": "string", "enum": ["DEPOSIT", "WITHDRAW", "PRIZE", "TICKET"], "description": "Transaction type." },
+        "amount": { "type": "integer", "description": "Transaction amount in INR (>0)." },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"], "description": "Approval status." },
+        "referenceNote": { "type": "string", "description": "Optional UTR or payment reference." },
+        "bankLast4": { "type": "string", "description": "Optional last 4 digits of bank account." },
+        "adminNote": { "type": "string", "description": "Optional admin review note." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "userName", "txType", "amount", "status", "createdAt", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "User-scoped notification for draw results, payments, bank verification, and tickets.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Recipient Firebase UID." },
+        "titleEn": { "type": "string", "description": "Notification title in English." },
+        "titleHi": { "type": "string", "description": "Notification title in Hindi." },
+        "bodyEn": { "type": "string", "description": "Notification message in English." },
+        "bodyHi": { "type": "string", "description": "Notification message in Hindi." },
+        "category": { "type": "string", "enum": ["RESULT", "PAYMENT", "BANK", "TICKET"], "description": "Notification category." },
+        "readFlag": { "type": "boolean", "description": "Whether notification has been read." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "titleEn", "titleHi", "bodyEn", "bodyHi", "category", "readFlag", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted admin role lookup documents."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Registered user profile and wallet balance summary."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/BankAccount" },
+      "description": "Private bank account details restricted to owner or admin."
+    },
+    "/draws/{drawId}": {
+      "schema": { "$ref": "#/entities/LotteryDraw" },
+      "description": "Active and completed lottery draws."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/LotteryTicket" },
+      "description": "Issued unique lottery tickets."
+    },
+    "/draw_results/{resultId}": {
+      "schema": { "$ref": "#/entities/DrawResult" },
+      "description": "Immutable official lucky draw winners."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Wallet deposit, withdrawal, prize, and ticket ledger."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Per-user bilingual notification feed."
+    }
+  }
+}
