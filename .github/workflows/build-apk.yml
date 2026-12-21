@@ -52,12 +52,34 @@ jobs:
             echo "Using app/google-services.json from repository"
           elif [ -n "$GOOGLE_SERVICES_JSON_SECRET" ]; then
             printf '%s\n' "$GOOGLE_SERVICES_JSON_SECRET" > app/google-services.json
-            if python3 -c "import json; d=json.load(open('app/google-services.json')); assert d.get('project_info',{}).get('project_id') not in (None,'','placeholder-project-id'); print('Validated Firebase project_id:', d['project_info']['project_id'])"; then
-              echo "USING_REAL_FIREBASE=true" >> "$GITHUB_ENV"
-            else
-              echo "ERROR: GOOGLE_SERVICES_JSON secret is invalid JSON or placeholder!"
-              exit 1
-            fi
+            DIAG="$(python3 -c '
+          import json
+          raw = open("app/google-services.json", "r", encoding="utf-8-sig").read().strip()
+          if not raw:
+              print("EMPTY")
+          elif not raw.startswith("{"):
+              print(f"NOT_JSON len={len(raw)} expected=~1371 starting with {{")
+          else:
+              try:
+                  d = json.loads(raw)
+                  pid = d.get("project_info", {}).get("project_id")
+                  if not pid or pid == "placeholder-project-id":
+                      print(f"PLACEHOLDER_PID len={len(raw)}")
+                  else:
+                      print("OK:" + str(pid))
+              except Exception as e:
+                  print(f"JSON_PARSE_ERR len={len(raw)} err={type(e).__name__}")
+          ')"
+            case "$DIAG" in
+              OK:*)
+                echo "USING_REAL_FIREBASE=true" >> "$GITHUB_ENV"
+                echo "Validated Firebase project_id: ${DIAG#OK:}"
+                ;;
+              *)
+                echo "USING_REAL_FIREBASE=invalid" >> "$GITHUB_ENV"
+                echo "::error::GOOGLE_SERVICES_JSON invalid ($DIAG). Paste the full { ... } content of app/google-services.json (~1371 chars)."
+                ;;
+            esac
           else
             echo "USING_REAL_FIREBASE=false" >> "$GITHUB_ENV"
             echo "::warning::app/google-services.json missing and GOOGLE_SERVICES_JSON secret not set — APK will install but Google Sign-In/Firestore will NOT work!"
@@ -117,12 +139,12 @@ jobs:
               if keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
                 echo "USING_REAL_KEYSTORE=true" >> "$GITHUB_ENV"
               else
+                echo "USING_REAL_KEYSTORE=invalid" >> "$GITHUB_ENV"
                 echo "::error::DEBUG_KEYSTORE_BASE64 decoded (len=$CLEAN_LEN) but is not a valid debug.keystore (expected password 'android', alias 'androiddebugkey')."
-                exit 1
               fi
             else
+              echo "USING_REAL_KEYSTORE=invalid" >> "$GITHUB_ENV"
               echo "::error::DEBUG_KEYSTORE_BASE64 secret is invalid base64 or incomplete (got $CLEAN_LEN chars, expected ~3536 chars from debug.keystore.base64)."
-              exit 1
             fi
           elif [ -f debug.keystore.base64 ]; then
             echo "Decoding debug.keystore.base64"
@@ -140,6 +162,9 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          if [ "${USING_REAL_FIREBASE}" = "invalid" ] || [ "${USING_REAL_KEYSTORE}" = "invalid" ]; then
+            exit 1
           fi
           KEYSTORE_SHA1="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep 'SHA1:' | head -n 1 | xargs || echo 'unknown')"
           echo "KEYSTORE_SHA1=$KEYSTORE_SHA1" >> "$GITHUB_ENV"
