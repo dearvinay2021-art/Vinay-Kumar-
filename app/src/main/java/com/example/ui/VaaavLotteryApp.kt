@@ -122,13 +122,18 @@ fun VaaavLotteryApp() {
     val scope = rememberCoroutineScope()
     val strings = remember(appLanguage) { stringsFor(appLanguage) }
 
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    val firebaseAuth = remember { runCatching { Firebase.auth }.getOrNull() }
+    var currentUser by remember { mutableStateOf(firebaseAuth?.currentUser) }
+    DisposableEffect(firebaseAuth) {
+        if (firebaseAuth == null) {
+            onDispose { }
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                currentUser = auth.currentUser
+            }
+            firebaseAuth.addAuthStateListener(listener)
+            onDispose { firebaseAuth.removeAuthStateListener(listener) }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
     VaaavLotteryTheme(isHindi = appLanguage == AppLanguage.HI) {
@@ -141,7 +146,7 @@ fun VaaavLotteryApp() {
                     val next = if (appLanguage == AppLanguage.HI) AppLanguage.EN else AppLanguage.HI
                     scope.launch { languagePrefs.setLanguage(next) }
                 },
-                onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+                onAuthSuccess = { currentUser = firebaseAuth?.currentUser }
             )
         } else {
             key(user.uid) {
@@ -312,7 +317,14 @@ private fun AuthenticatedLotteryShell(
                                         containerColor = MaterialTheme.colorScheme.background
                                     ),
                                     title = {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable { showEditProfile = true }
+                                                .padding(vertical = 4.dp, horizontal = 4.dp)
+                                                .testTag("edit_profile_header_button")
+                                        ) {
                                             Image(
                                                 painter = painterResource(id = R.drawable.ic_vaaav_logo),
                                                 contentDescription = null,

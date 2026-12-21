@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.remote.attemptAutoSignIn
+import com.example.data.remote.isFirebaseConfigPlaceholder
 import com.example.data.remote.onGoogleSignInClicked
 import com.example.localization.AppLanguage
 import com.example.localization.AppStrings
@@ -79,6 +80,7 @@ fun AuthScreen(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
+    val isPlaceholderConfig = remember(context) { isFirebaseConfigPlaceholder(context) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -243,6 +245,7 @@ fun AuthScreen(
                             onGoogleSignInClicked(
                                 context = context,
                                 credentialManager = credentialManager,
+                                isHindi = language == AppLanguage.HI,
                                 onAuthSuccess = {
                                     isLoading = false
                                     onAuthSuccess()
@@ -285,6 +288,25 @@ fun AuthScreen(
                                 text = strings.signInWithGoogle,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    if (isPlaceholderConfig && errorMsg == null) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (language == AppLanguage.HI) {
+                                    "चेतावनी: यह APK बिना असली Firebase कॉन्फ़िगरेशन के बना है, इसलिए लॉगिन काम नहीं करेगा। AI Studio से सीधे APK डाउनलोड करें या GitHub Secrets में GOOGLE_SERVICES_JSON और DEBUG_KEYSTORE_BASE64 जोड़कर दोबारा बिल्ड करें।"
+                                } else {
+                                    "Warning: This APK was built with placeholder Firebase config, so sign-in will not work. Download the APK directly from AI Studio or add GOOGLE_SERVICES_JSON and DEBUG_KEYSTORE_BASE64 in GitHub Secrets and rebuild."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(12.dp)
                             )
                         }
                     }

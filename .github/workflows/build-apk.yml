@@ -47,13 +47,21 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON_SECRET: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ ! -f app/google-services.json ]; then
-            if [ -n "$GOOGLE_SERVICES_JSON_SECRET" ]; then
-              echo "Using GOOGLE_SERVICES_JSON GitHub secret"
-              printf '%s\n' "$GOOGLE_SERVICES_JSON_SECRET" > app/google-services.json
+          if [ -f app/google-services.json ]; then
+            echo "USING_REAL_FIREBASE=true" >> "$GITHUB_ENV"
+            echo "Using app/google-services.json from repository"
+          elif [ -n "$GOOGLE_SERVICES_JSON_SECRET" ]; then
+            printf '%s\n' "$GOOGLE_SERVICES_JSON_SECRET" > app/google-services.json
+            if python3 -c "import json; d=json.load(open('app/google-services.json')); assert d.get('project_info',{}).get('project_id') not in (None,'','placeholder-project-id'); print('Validated Firebase project_id:', d['project_info']['project_id'])"; then
+              echo "USING_REAL_FIREBASE=true" >> "$GITHUB_ENV"
             else
-              echo "app/google-services.json missing in repo; generating placeholder for CI build"
-              cat > app/google-services.json << 'EOF'
+              echo "ERROR: GOOGLE_SERVICES_JSON secret is invalid JSON or placeholder!"
+              exit 1
+            fi
+          else
+            echo "USING_REAL_FIREBASE=false" >> "$GITHUB_ENV"
+            echo "::warning::app/google-services.json missing and GOOGLE_SERVICES_JSON secret not set — APK will install but Google Sign-In/Firestore will NOT work!"
+            cat > app/google-services.json << 'EOF'
           {
             "project_info": {
               "project_number": "000000000000",
@@ -94,39 +102,63 @@ jobs:
             "configuration_version": "1"
           }
           EOF
-            fi
           fi
 
       - name: Prepare debug keystore
         env:
           DEBUG_KEYSTORE_SECRET: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f debug.keystore ]; then
-            if [ -n "$DEBUG_KEYSTORE_SECRET" ]; then
-              echo "Decoding DEBUG_KEYSTORE_BASE64 secret"
-              printf '%s' "$DEBUG_KEYSTORE_SECRET" | base64 -d > debug.keystore
-            elif [ -f debug.keystore.base64 ]; then
-              echo "Decoding debug.keystore.base64"
-              base64 -d debug.keystore.base64 > debug.keystore
-            else
-              echo "Generating temporary runner debug.keystore"
-              keytool -genkeypair -v \
-                -keystore debug.keystore \
-                -storepass android \
-                -alias androiddebugkey \
-                -keypass android \
-                -keyalg RSA \
-                -keysize 2048 \
-                -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
-            fi
+          if [ -f debug.keystore ]; then
+            echo "USING_REAL_KEYSTORE=true" >> "$GITHUB_ENV"
+          elif [ -n "$DEBUG_KEYSTORE_SECRET" ]; then
+            echo "Decoding DEBUG_KEYSTORE_BASE64 secret"
+            printf '%s' "$DEBUG_KEYSTORE_SECRET" | tr -d '\r\n ' | base64 -d > debug.keystore
+            echo "USING_REAL_KEYSTORE=true" >> "$GITHUB_ENV"
+          elif [ -f debug.keystore.base64 ]; then
+            echo "Decoding debug.keystore.base64"
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "USING_REAL_KEYSTORE=true" >> "$GITHUB_ENV"
+          else
+            echo "USING_REAL_KEYSTORE=false" >> "$GITHUB_ENV"
+            echo "::warning::DEBUG_KEYSTORE_BASE64 secret not set — Google Sign-In SHA-1 will NOT match Firebase Console!"
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
+          KEYSTORE_SHA1="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep 'SHA1:' | head -n 1 | xargs || echo 'unknown')"
+          echo "KEYSTORE_SHA1=$KEYSTORE_SHA1" >> "$GITHUB_ENV"
+          echo "Signing keystore $KEYSTORE_SHA1"
 
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
 
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Write build status summary
+        run: |
+          {
+            echo "## Vaaav Lucky Star APK Build Summary"
+            echo ""
+            if [ "${USING_REAL_FIREBASE}" = "true" ] && [ "${USING_REAL_KEYSTORE}" = "true" ]; then
+              echo "- **Status:** READY — Real Firebase config & real signing keystore used!"
+            else
+              echo "- **Status:** PLACEHOLDER BUILD — APK will install, **but Google Sign-In & Firestore will NOT work** until you add GitHub Secrets:"
+              if [ "${USING_REAL_FIREBASE}" != "true" ]; then
+                echo "  - Missing secret: \`GOOGLE_SERVICES_JSON\` (contents of \`app/google-services.json\`)"
+              fi
+              if [ "${USING_REAL_KEYSTORE}" != "true" ]; then
+                echo "  - Missing secret: \`DEBUG_KEYSTORE_BASE64\` (base64 of \`debug.keystore\` so SHA-1 matches Firebase Console)"
+              fi
+            fi
+            echo "- **Signing Keystore:** \`${KEYSTORE_SHA1}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

@@ -45,6 +45,21 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     awaitClose { removeAuthStateListener(listener) }
 }
 
+fun isFirebaseConfigPlaceholder(context: Context): Boolean {
+    return try {
+        val options = com.google.firebase.FirebaseApp.getInstance().options
+        val clientId = try { context.getString(R.string.default_web_client_id) } catch (_: Exception) { "" }
+        options.projectId.isNullOrBlank() ||
+            options.projectId == "placeholder-project-id" ||
+            options.apiKey.isBlank() ||
+            options.apiKey == "placeholder-api-key" ||
+            clientId.isBlank() ||
+            clientId.contains("placeholder", ignoreCase = true)
+    } catch (_: Exception) {
+        true
+    }
+}
+
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -52,7 +67,12 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
 ) {
-    if (Firebase.auth.currentUser != null) {
+    if (isFirebaseConfigPlaceholder(context)) {
+        onUnauthenticated()
+        return
+    }
+    val currentUser = try { Firebase.auth.currentUser } catch (_: Exception) { null }
+    if (currentUser != null) {
         onAuthSuccess()
         return
     }
@@ -95,11 +115,22 @@ fun attemptAutoSignIn(
 fun onGoogleSignInClicked(
     context: Context,
     credentialManager: CredentialManager,
+    isHindi: Boolean = true,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     onAuthCancelled: () -> Unit = {},
     scope: CoroutineScope
 ) {
+    if (isFirebaseConfigPlaceholder(context)) {
+        onAuthError(
+            if (isHindi) {
+                "यह APK बिना असली Firebase सेटिंग (GOOGLE_SERVICES_JSON) के बना है। कृपया AI Studio से APK डाउनलोड करें या GitHub Secrets में GOOGLE_SERVICES_JSON और DEBUG_KEYSTORE_BASE64 जोड़कर दोबारा बिल्ड करें।"
+            } else {
+                "This APK was built with placeholder Firebase config. Please download from AI Studio or add GOOGLE_SERVICES_JSON and DEBUG_KEYSTORE_BASE64 in GitHub Secrets and rebuild."
+            }
+        )
+        return
+    }
     val activity = context.findActivity() ?: run {
         onAuthError("Unable to launch Google Sign-In without an Activity context")
         return
@@ -107,7 +138,10 @@ fun onGoogleSignInClicked(
     val clientId = try {
         context.getString(R.string.default_web_client_id)
     } catch (_: Exception) {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+        onAuthError(
+            if (isHindi) "Google Sign-In कॉन्फ़िगरेशन गायब है (default_web_client_id नहीं मिला)।"
+            else "Google Sign-In configuration missing: default_web_client_id not found"
+        )
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -122,7 +156,10 @@ fun onGoogleSignInClicked(
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
-                onAuthError("Unexpected credential type received")
+                onAuthError(
+                    if (isHindi) "अमान्य लॉगिन क्रेडेंशियल प्राप्त हुआ।"
+                    else "Unexpected credential type received"
+                )
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
@@ -131,7 +168,24 @@ fun onGoogleSignInClicked(
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed")
+            val raw = e.localizedMessage ?: e.javaClass.simpleName
+            val friendly = when {
+                raw.contains("10") || raw.contains("DEVELOPER_ERROR", ignoreCase = true) ||
+                    raw.contains("SHA", ignoreCase = true) -> {
+                    if (isHindi) "SHA-1 फिंगरप्रिंट मेल नहीं खा रहा। GitHub से बने APK के लिए सही DEBUG_KEYSTORE_BASE64 जोड़ें या AI Studio से APK बनाएँ। ($raw)"
+                    else "App signing SHA-1 mismatch with Firebase Console. Add DEBUG_KEYSTORE_BASE64 in GitHub Secrets or build from AI Studio. ($raw)"
+                }
+                raw.contains("NoCredential", ignoreCase = true) || raw.contains("No credentials", ignoreCase = true) -> {
+                    if (isHindi) "इस फोन पर कोई Google खाता उपलब्ध नहीं मिला या इंटरनेट कनेक्शन जाँचें।"
+                    else "No Google account found on this device. Please sign into Google on your phone and retry."
+                }
+                raw.contains("API_KEY", ignoreCase = true) -> {
+                    if (isHindi) "Firebase API Key अमान्य है। सही GOOGLE_SERVICES_JSON कॉन्फ़िगर करें।"
+                    else "Invalid Firebase API key. Please rebuild with the real google-services.json."
+                }
+                else -> raw
+            }
+            onAuthError(friendly)
         }
     }
 }
