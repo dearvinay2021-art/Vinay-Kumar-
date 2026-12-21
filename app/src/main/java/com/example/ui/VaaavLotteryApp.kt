@@ -501,17 +501,43 @@ private fun EditProfileDialog(
 ) {
     var name by remember { mutableStateOf(profile.fullName) }
     var phone by remember { mutableStateOf(profile.phone) }
+    var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(strings.editProfile) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(strings.fullNameLabel) })
-                OutlinedTextField(value = phone, onValueChange = { phone = it.filter { c -> c.isDigit() } }, label = { Text(strings.phoneLabel) })
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(60); error = null },
+                    label = { Text(strings.fullNameLabel) },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it.filter { c -> c.isDigit() }.take(12); error = null },
+                    label = { Text(strings.phoneLabel) },
+                    singleLine = true
+                )
+                if (error != null) {
+                    Text(
+                        text = error ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(name, phone) }) { Text(strings.saveProfile) }
+            Button(onClick = {
+                val cleanName = name.trim()
+                val cleanPhone = phone.filter { it.isDigit() }
+                when {
+                    cleanName.length < 2 -> error = strings.invalidNameError
+                    cleanPhone.length < 10 -> error = strings.invalidPhoneError
+                    else -> onSave(cleanName, cleanPhone)
+                }
+            }) { Text(strings.saveProfile) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(strings.cancel) }

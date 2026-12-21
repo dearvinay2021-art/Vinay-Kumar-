@@ -108,7 +108,7 @@ fun AdminPanelScreen(
     var spinningCandidates by remember { mutableStateOf<List<LotteryTicket>>(emptyList()) }
     var drawWinner by remember { mutableStateOf<LotteryTicket?>(null) }
 
-    LaunchedEffect(users.size, activeTab) {
+    LaunchedEffect(users, activeTab) {
         if (activeTab == "USERS" && users.isNotEmpty()) {
             onLoadBanks(users)
         }
