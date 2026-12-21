@@ -112,8 +112,18 @@ jobs:
             echo "USING_REAL_KEYSTORE=true" >> "$GITHUB_ENV"
           elif [ -n "$DEBUG_KEYSTORE_SECRET" ]; then
             echo "Decoding DEBUG_KEYSTORE_BASE64 secret"
-            printf '%s' "$DEBUG_KEYSTORE_SECRET" | tr -d '\r\n ' | base64 -d > debug.keystore
-            echo "USING_REAL_KEYSTORE=true" >> "$GITHUB_ENV"
+            CLEAN_LEN="$(python3 -c 'import os, re; s=os.environ["DEBUG_KEYSTORE_SECRET"]; c=re.sub(r"\s+", "", s).strip("\"\x27"); print(len(c))')"
+            if python3 -c 'import os, re, base64; s=os.environ["DEBUG_KEYSTORE_SECRET"]; c=re.sub(r"\s+", "", s).strip("\"\x27"); data=base64.b64decode(c, validate=True); assert len(data) > 500, "too short"; open("debug.keystore","wb").write(data)'; then
+              if keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+                echo "USING_REAL_KEYSTORE=true" >> "$GITHUB_ENV"
+              else
+                echo "::error::DEBUG_KEYSTORE_BASE64 decoded (len=$CLEAN_LEN) but is not a valid debug.keystore (expected password 'android', alias 'androiddebugkey')."
+                exit 1
+              fi
+            else
+              echo "::error::DEBUG_KEYSTORE_BASE64 secret is invalid base64 or incomplete (got $CLEAN_LEN chars, expected ~3536 chars from debug.keystore.base64)."
+              exit 1
+            fi
           elif [ -f debug.keystore.base64 ]; then
             echo "Decoding debug.keystore.base64"
             tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
