@@ -43,10 +43,69 @@ jobs:
             echo "sdkmanager not found; relying on preinstalled SDK + Gradle auto-download"
           fi
 
+      - name: Prepare google-services.json
+        env:
+          GOOGLE_SERVICES_JSON_SECRET: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON_SECRET" ]; then
+              echo "Using GOOGLE_SERVICES_JSON GitHub secret"
+              printf '%s\n' "$GOOGLE_SERVICES_JSON_SECRET" > app/google-services.json
+            else
+              echo "app/google-services.json missing in repo; generating placeholder for CI build"
+              cat > app/google-services.json << 'EOF'
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "placeholder-project-id",
+              "storage_bucket": "placeholder-project-id.firebasestorage.app"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
+                  "android_client_info": {
+                    "package_name": "com.aistudio.vaaavluckystar.kqmxzr"
+                  }
+                },
+                "oauth_client": [
+                  {
+                    "client_id": "000000000000-placeholder.apps.googleusercontent.com",
+                    "client_type": 3
+                  }
+                ],
+                "api_key": [
+                  {
+                    "current_key": "placeholder-api-key"
+                  }
+                ],
+                "services": {
+                  "appinvite_service": {
+                    "other_platform_oauth_client": [
+                      {
+                        "client_id": "000000000000-placeholder.apps.googleusercontent.com",
+                        "client_type": 3
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+            fi
+          fi
+
       - name: Prepare debug keystore
+        env:
+          DEBUG_KEYSTORE_SECRET: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ ! -f debug.keystore ]; then
-            if [ -f debug.keystore.base64 ]; then
+            if [ -n "$DEBUG_KEYSTORE_SECRET" ]; then
+              echo "Decoding DEBUG_KEYSTORE_BASE64 secret"
+              printf '%s' "$DEBUG_KEYSTORE_SECRET" | base64 -d > debug.keystore
+            elif [ -f debug.keystore.base64 ]; then
               echo "Decoding debug.keystore.base64"
               base64 -d debug.keystore.base64 > debug.keystore
             else
